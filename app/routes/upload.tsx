@@ -12,6 +12,7 @@ const upload = () => {
     const navigate = useNavigate();
     const [isProcessing, setIsProcessing] = useState(false);
     const [statusText,setstatusText] = useState('');
+    const [errorMessage, setErrorMessage] = useState('');
     const [file, setFile] = useState<File | null>(null);
 
     const handleFileSelect = (file: File | null) => {
@@ -19,19 +20,21 @@ const upload = () => {
     }
      const handleAnalyze = async ({companyName, jobTitle, jobDescription, file}: { companyName: string, jobTitle: string, jobDescription: string, file: File }) => {
       setIsProcessing(true);
+      setErrorMessage('');
       setstatusText('Uploading the file...');
 
+      try {
       const uploadedFile = await fs.upload([file]);
       
-      if(!uploadedFile) return setstatusText('Error: Faild to upload file');
+      if(!uploadedFile) throw new Error('The resume could not be uploaded. Please try again.');
 
       setstatusText('Converting to image...');
       const imageFile = await convertPdfToImage(file);
-       if(!imageFile.file) return setstatusText('Error: Failed to convert PDF to image');
+       if(!imageFile.file) throw new Error(imageFile.error || 'The PDF could not be converted. Please make sure it is a valid PDF and try again.');
 
        setstatusText('Uploading the image...');
        const uploadedImage = await fs.upload([imageFile.file]);
-       if(!uploadedImage) return setstatusText('Error: Failed to upload image');
+       if(!uploadedImage) throw new Error('The resume preview could not be uploaded. Please try again.');
 
        setstatusText('Preparing data...');
 
@@ -41,27 +44,35 @@ const upload = () => {
             resumePath: uploadedFile.path,
             imagePath: uploadedImage.path,
             companyName, jobTitle, jobDescription,
-            feedback: '',
+             feedback: null,
         }
-        await kv.set(`resume:${uuid}`, JSON.stringify(data));
         setstatusText('Analyzing...');
 
         const feedback = await ai.feedback(
             uploadedFile.path,
             prepareInstructions({ jobTitle, jobDescription })
         )
-        if (!feedback) return setstatusText('Error: Failed to analyze resume');
+        if (!feedback) throw new Error('The resume could not be analyzed. Please try again.');
 
         const feedbackText = typeof feedback.message.content === 'string'
             ? feedback.message.content
-            : feedback.message.content[0].text;
+            : feedback.message.content[0]?.text;
+
+        if (!feedbackText) throw new Error('The analysis returned no feedback. Please try again.');
 
             data.feedback = JSON.parse(feedbackText);
-            await kv.set(`resume:${uuid}`, JSON.stringify(data));
+            const saved = await kv.set(`resume:${uuid}`, JSON.stringify(data));
+            if (!saved) throw new Error('The completed review could not be saved. Please try again.');
             setstatusText('Analysis complete, redirecting...');
-            console.log(data);
            navigate(`/resume/${uuid}`);
+      } catch (error) {
+        setErrorMessage(error instanceof Error
+          ? error.message
+          : 'Something went wrong while analyzing your resume. Please try again.');
+      } finally {
+        setIsProcessing(false);
       }
+    }
 
     const handleSubmit = (e: FormEvent<HTMLFormElement>) =>{
        e.preventDefault();
@@ -94,10 +105,12 @@ const upload = () => {
              <img src="/images/resume-scan.gif" className="w-full" />
            </> 
         ) : (
-            <h2>Drop your resume for an ATS score and improvement</h2>
+            <>
+              <h2>Drop your resume for an ATS score and improvement</h2>
+              {errorMessage && <p role="alert" className="text-red-600">{errorMessage}</p>}
+            </>
         )}
-        {!isProcessing && (
-            <form id = "upload-form" onSubmit={handleSubmit} className="flex flex-col gap-4 mt-8">
+            <form id = "upload-form" onSubmit={handleSubmit} className={`flex flex-col gap-4 mt-8 ${isProcessing ? "hidden" : ""}`}>
                 <div className="form-div">
                     <label htmlFor="company-name">Company Name</label>
                     <input type="text" name="company-name" placeholder="Company Name" id="company-name"></input>
@@ -127,7 +140,6 @@ const upload = () => {
                 </button>
 
             </form>
-        )}
       </div>
     </section>
     </main>

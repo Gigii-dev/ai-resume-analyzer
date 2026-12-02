@@ -1,4 +1,4 @@
-import React, {useState, useCallback} from "react";
+import { useCallback, useState } from "react";
 import {useDropzone} from "react-dropzone";
 import { formatSize } from "~/lib/utils";
 
@@ -6,7 +6,22 @@ interface FileUploaderProps{
     onFileSelect?: (file: File | null) =>void;
 }
 
-const FileUploader = ({onFileSelect}: FileUploaderProps) => {
+const FileUploader = ({ onFileSelect }: FileUploaderProps) => {
+    const [dropzoneKey, setDropzoneKey] = useState(0);
+
+    return (
+        <DropzoneInput
+            key={dropzoneKey}
+            onFileSelect={onFileSelect}
+            onClear={() => setDropzoneKey((key) => key + 1)}
+        />
+    );
+};
+
+const DropzoneInput = ({
+    onFileSelect,
+    onClear,
+}: FileUploaderProps & { onClear: () => void }) => {
 
     const onDrop = useCallback((acceptedFiles: File[]) => {
         const file = acceptedFiles[0] || null;
@@ -47,9 +62,16 @@ const FileUploader = ({onFileSelect}: FileUploaderProps) => {
                 </p>    
                 </div>
                 </div>
-                <button className="p-2 cursor-pointer" onClick={(e) => {
-                         onFileSelect?.(null)
-                     }}>
+                <button
+                    type="button"
+                    className="p-2 cursor-pointer"
+                    onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onFileSelect?.(null);
+                        onClear();
+                    }}
+                >
                          <img src="/icons/cross.svg" alt="remove" className="w-4 h-4" />
                      </button>
              </div>
